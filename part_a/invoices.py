@@ -1,27 +1,25 @@
 """
-Part A — Invoice processing (fixed).
+Part A — invoice processing, fixed.
 
-Three bugs from the original were fixed:
-  1. SQL injection in get_invoices_for_client        (security)
-  2. Off-by-one in calculate_invoice_total loop        (logic)
-  3. Money handled as float + rounded to whole number  (precision)
+Three bugs were fixed here:
+  1. SQL injection in get_invoices_for_client   (security)
+  2. Off-by-one in the total loop               (logic)
+  3. Money in float + rounded to whole number   (precision)
 
-See the README for a full explanation of each bug.
+The README explains each one.
 """
 
 import sqlite3
 from decimal import Decimal, ROUND_HALF_UP
 
 
-# ---------------------------------------------------------------------------
-# Bug 1 (SECURITY): SQL injection
-# ---------------------------------------------------------------------------
+# Bug 1 (security): SQL injection
 def get_invoices_for_client(client_name, db_path="invoices.db"):
     """Fetch all invoices for a given client.
 
-    The original built the SQL by f-string interpolation of `client_name`,
-    which lets a caller inject SQL (e.g. client_name = "x'; DROP TABLE invoices;--").
-    We now pass the value as a bound parameter so the driver escapes it safely.
+    The old version built the query with an f-string, so a name like
+    "x'; DROP TABLE invoices;--" would run as SQL and drop the table.
+    Now the value goes in through a ? placeholder, so it's always data.
     """
     conn = sqlite3.connect(db_path)
     try:
@@ -33,34 +31,28 @@ def get_invoices_for_client(client_name, db_path="invoices.db"):
         conn.close()  # don't leak the connection
 
 
-# ---------------------------------------------------------------------------
-# Bug 2 (LOGIC): off-by-one   +   Bug 3 (PRECISION): money math
-# ---------------------------------------------------------------------------
+# Bug 2 (logic): off-by-one   +   Bug 3 (precision): money math
 def calculate_invoice_total(line_items, tax_rate="0.18"):
     """
     line_items: list of dicts like {"description": "...", "amount": 1050.50}
-    Returns the total including tax as a Decimal rounded to 2 places (cents).
+    Returns the total including tax, as a Decimal with 2 decimals.
 
     Fixes:
-      - Original looped `range(len(line_items) - 1)` which silently dropped the
-        LAST line item from every invoice. We now iterate over all items.
-      - Original did money math in binary float and then `round(total)` to a
-        whole number, throwing away the cents. In a finance product both are
-        unacceptable, so we use Decimal and round to 2 dp with banker-safe
-        ROUND_HALF_UP.
+      - The old loop ran range(len(line_items) - 1), which skipped the last
+        item every time. Now it goes over all of them.
+      - The old code did money math in float and then round(total) to a whole
+        number, losing the cents. Now it uses Decimal and rounds to 2 places.
     """
     subtotal = Decimal("0")
-    for item in line_items:                      # was: range(len(line_items) - 1)
-        subtotal += Decimal(str(item["amount"]))  # str() avoids float artifacts
+    for item in line_items:                       # was: range(len(line_items) - 1)
+        subtotal += Decimal(str(item["amount"]))  # str() so float doesn't sneak in
 
     tax = subtotal * Decimal(str(tax_rate))
     total = subtotal + tax
-    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)  # keep cents
+    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)  # keep the cents
 
 
-# ---------------------------------------------------------------------------
-# apply_bulk_discount — original was correct, kept consistent with Decimal money
-# ---------------------------------------------------------------------------
+# This one wasn't buggy. Just kept it in Decimal so the money stays consistent.
 def apply_bulk_discount(invoices, discount_percent):
     """
     Applies a discount to a batch of invoices.
@@ -76,12 +68,11 @@ def apply_bulk_discount(invoices, discount_percent):
 
 
 if __name__ == "__main__":
-    # Quick sanity check — proves the last item is no longer dropped
-    # and cents survive.
+    # Quick check: the last item is no longer skipped and the cents survive.
     items = [
         {"description": "Design", "amount": 1050.50},
         {"description": "Dev", "amount": 2000.00},
-        {"description": "QA", "amount": 499.99},  # this used to be ignored
+        {"description": "QA", "amount": 499.99},  # used to be ignored
     ]
     print("Total:", calculate_invoice_total(items))  # -> 4189.58
 
